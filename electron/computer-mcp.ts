@@ -9,13 +9,15 @@ const isWindows = process.platform === 'win32'
 function powershell(script: string, timeout = 30_000): Promise<{ stdout: string; stderr: string }> {
   if (!isWindows) return Promise.reject(new Error('Этот инструмент работает на Windows. На Linux используйте встроенный терминал.'))
   return new Promise((resolve, reject) => {
-    const child = spawn('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script], { windowsHide: true })
+    const child = spawn('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true, shell: false })
     let stdout = '', stderr = ''
-    const timer = setTimeout(() => { child.kill(); reject(new Error(`Превышено время выполнения (${timeout / 1000} с)`)) }, timeout)
-    child.stdout.on('data', chunk => { stdout += chunk.toString() })
-    child.stderr.on('data', chunk => { stderr += chunk.toString() })
-    child.once('error', error => { clearTimeout(timer); reject(error) })
-    child.once('close', code => { clearTimeout(timer); code === 0 ? resolve({ stdout: stdout.trim(), stderr: stderr.trim() }) : reject(new Error(stderr.trim() || `PowerShell завершился с кодом ${code}`)) })
+    let settled = false
+    const fail = (error: Error) => { if (!settled) { settled = true; clearTimeout(timer); reject(error) } }
+    const timer = setTimeout(() => { child.kill(); fail(new Error(`Превышено время выполнения (${timeout / 1000} с)`)) }, timeout)
+    child.stdout.on('data', chunk => { stdout += chunk.toString(); if (stdout.length > 2_000_000) { child.kill(); fail(new Error('Вывод PowerShell превысил лимит размера.')) } })
+    child.stderr.on('data', chunk => { stderr = (stderr + chunk.toString()).slice(-16_000) })
+    child.once('error', error => fail(error))
+    child.once('close', code => { if (settled) return; clearTimeout(timer); code === 0 ? resolve({ stdout: stdout.trim(), stderr: stderr.trim() }) : fail(new Error(stderr.trim() || `PowerShell завершился с кодом ${code}`)) })
   })
 }
 

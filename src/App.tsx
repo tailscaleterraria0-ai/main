@@ -55,7 +55,11 @@ export default function App() {
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth' }) }, [messages, progress])
   useEffect(() => { terminalEnd.current?.scrollIntoView({ behavior: 'smooth' }) }, [terminalText])
 
-  const update = (patch: any) => { const next = { ...cfg, ...patch }; setCfg(next); window.zorka.saveConfig(next) }
+  const update = (patch: any) => {
+    const next = { ...cfg, ...patch }
+    setCfg(next)
+    window.zorka.saveConfig(next).catch((error) => setOpStatus(`Настройки не сохранены · ${redact(error)}`))
+  }
   const updateProvider = (patch: any) => update({ provider: { ...cfg.provider, ...patch } })
   const chooseFolder = async () => { const selected = await window.zorka.pickFolder(); if (selected) { setFolder(selected); update({ folder: selected }) } }
   const selectMode = (next: Mode) => { setMode(next); update({ mode: next }); setPopover(null) }

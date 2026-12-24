@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "electron-vite dev",
     "build": "electron-vite build",
+    "test": "node --experimental-strip-types --test electron/opencode-bridge.test.ts",
     "dist:linux": "electron-vite build && electron-builder --linux AppImage deb --config electron-builder.yml",
     "dist:windows": "electron-vite build && electron-builder --win nsis portable --config electron-builder.yml",
     "dist": "electron-vite build && electron-builder --linux AppImage deb --win nsis portable --config electron-builder.yml"
@@ -27,11 +28,16 @@
     "@types/react": "^18.3.18",
     "@types/react-dom": "^18.3.5",
     "@vitejs/plugin-react": "^4.3.4",
-    "electron": "^33.2.1",
-    "electron-builder": "^25.1.8",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
     "electron-vite": "^3.0.0",
     "typescript": "^5.7.2",
     "vite": "^6.0.5"
+  },
+  "overrides": {
+    "minimatch": "^11.0.22",
+    "semver": "^7.8.6",
+    "tar": "^8.2.0"
   },
   "author": "Zorka Workspace <maintainer@zorka-workspace.local>",
   "homepage": "https://github.com/"
