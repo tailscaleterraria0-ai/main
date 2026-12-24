@@ -2,6 +2,8 @@ import { app, BrowserWindow, ipcMain, dialog, safeStorage, session } from 'elect
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { spawn, type ChildProcess } from 'node:child_process'
+import { createServer, type Server } from 'node:http'
+import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { readFile, writeFile, mkdir, stat, realpath, rename, chmod } from 'node:fs/promises'
 import { z } from 'zod'
 import { OpenCodeBridge, validateProvider, validateRun } from './opencode-bridge'
@@ -9,6 +11,9 @@ import { OpenCodeBridge, validateProvider, validateRun } from './opencode-bridge
 let win: BrowserWindow | null = null
 let server: ChildProcess | null = null
 let terminal: ChildProcess | null = null
+let approvalServer: Server | null = null
+let approvalPort = 0
+let approvalToken = ''
 let selectedDirectory = ''
 const bridge = new OpenCodeBridge()
 const configFile = () => join(app.getPath('userData'), 'zorka.json')
@@ -100,8 +105,9 @@ function assertTrustedSender(event: Electron.IpcMainInvokeEvent) {
 }
 
 async function startOpenCode() {
+  await startApprovalServer()
   const computerTools = join(app.getPath('userData'), 'zorka-computer-tools.json')
-  await writeFile(computerTools, JSON.stringify({ mcp: { servers: { 'zorka-computer': { type: 'local', command: [process.execPath, join(__dirname, 'computer-mcp.js')], environment: { ELECTRON_RUN_AS_NODE: '1', ZORKA_PROVIDER_API_KEY: '' } } } } }, null, 2), { mode: 0o600 })
+  await writeFile(computerTools, JSON.stringify({ mcp: { servers: { 'zorka-computer': { type: 'local', command: [process.execPath, join(__dirname, 'computer-mcp.js')], environment: { ELECTRON_RUN_AS_NODE: '1', ZORKA_PROVIDER_API_KEY: '', ZORKA_APPROVAL_PORT: String(approvalPort), ZORKA_APPROVAL_TOKEN: approvalToken } } } } }, null, 2), { mode: 0o600 })
   if (process.platform !== 'win32') await chmod(computerTools, 0o600)
   bridge.configPath = computerTools
   if (server && server.exitCode === null) return { ready: true, port: bridge.port }
@@ -114,6 +120,56 @@ async function startOpenCode() {
     await new Promise((resolveWait) => setTimeout(resolveWait, 250))
   }
   return { ready: false, port }
+}
+
+async function startApprovalServer() {
+  if (approvalServer?.listening) return
+  approvalToken = randomBytes(32).toString('hex')
+  approvalServer = createServer(async (request, response) => {
+    if (request.method !== 'POST' || request.url !== '/approve' || request.socket.remoteAddress !== '127.0.0.1' && request.socket.remoteAddress !== '::1') {
+      response.writeHead(404).end()
+      return
+    }
+    const supplied = request.headers.authorization?.replace(/^Bearer\s+/i, '') || ''
+    const expected = Buffer.from(approvalToken)
+    const actual = Buffer.from(supplied)
+    if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) {
+      response.writeHead(403).end()
+      return
+    }
+    let body = ''
+    for await (const chunk of request) {
+      body += chunk.toString()
+      if (body.length > 8192) { response.writeHead(413).end(); request.destroy(); return }
+    }
+    let action: { tool?: string; value?: string }
+    try { action = JSON.parse(body) } catch { response.writeHead(400).end(); return }
+    if (!['powershell', 'computer_launch_app'].includes(action.tool || '') || typeof action.value !== 'string' || !action.value.trim()) {
+      response.writeHead(400).end()
+      return
+    }
+    if (!win || win.isDestroyed()) { response.writeHead(403).end(); return }
+    const shownValue = action.value.length > 2200 ? `${action.value.slice(0, 2200)}\n… (обрезано)` : action.value
+    try {
+      const result = await dialog.showMessageBox(win, {
+        type: 'warning', title: 'Подтвердите действие агента',
+        message: action.tool === 'powershell' ? 'OpenCode запрашивает запуск команды PowerShell.' : 'OpenCode запрашивает запуск программы или открытие пути.',
+        detail: shownValue,
+        buttons: ['Отмена', 'Разрешить один раз'], defaultId: 0, cancelId: 0, noLink: true,
+      })
+      response.writeHead(result.response === 1 ? 204 : 403).end()
+    } catch {
+      if (!response.headersSent) response.writeHead(500).end()
+    }
+  })
+  await new Promise<void>((resolveListen, rejectListen) => {
+    approvalServer!.once('error', rejectListen)
+    approvalServer!.listen(0, '127.0.0.1', () => {
+      approvalServer!.off('error', rejectListen)
+      approvalPort = (approvalServer!.address() as import('node:net').AddressInfo).port
+      resolveListen()
+    })
+  })
 }
 
 function startTerminal(cwd?: string) {
@@ -148,12 +204,12 @@ function createWindow() {
 app.whenReady().then(() => {
   if (!process.env.ELECTRON_RENDERER_URL) session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
     if (details.resourceType !== 'mainFrame') return callback({})
-    callback({ responseHeaders: { ...details.responseHeaders, 'Content-Security-Policy': ["default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' http://127.0.0.1:* https: http://localhost:*; object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'"] } })
+    callback({ responseHeaders: { ...details.responseHeaders, 'Content-Security-Policy': ["default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' http://127.0.0.1:* http://localhost:*; object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'"] } })
   })
   createWindow()
   app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) createWindow() })
 })
-app.on('before-quit', () => { if (server && server.exitCode === null) server.kill(); if (terminal && terminal.exitCode === null) terminal.kill() })
+app.on('before-quit', () => { if (server && server.exitCode === null) server.kill(); if (terminal && terminal.exitCode === null) terminal.kill(); approvalServer?.close(); approvalToken = '' })
 
 function register(channel: string, handler: (event: Electron.IpcMainInvokeEvent, ...args: any[]) => unknown) {
   ipcMain.handle(channel, (event, ...args) => { assertTrustedSender(event); return handler(event, ...args) })

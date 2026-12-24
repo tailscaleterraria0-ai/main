@@ -6,6 +6,21 @@ import { spawn } from 'node:child_process'
 const server = new McpServer({ name: 'zorka-computer-tools', version: '1.0.0' })
 const isWindows = process.platform === 'win32'
 
+async function requestApproval(tool: 'powershell' | 'computer_launch_app', value: string) {
+  const port = Number(process.env.ZORKA_APPROVAL_PORT)
+  const token = process.env.ZORKA_APPROVAL_TOKEN
+  if (!Number.isInteger(port) || port < 1 || port > 65_535 || !token) return false
+  try {
+    const response = await fetch(`http://127.0.0.1:${port}/approve`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tool, value: value.slice(0, 8000) }),
+      signal: AbortSignal.timeout(10 * 60_000),
+    })
+    return response.status === 204
+  } catch { return false }
+}
+
 function powershell(script: string, timeout = 30_000): Promise<{ stdout: string; stderr: string }> {
   if (!isWindows) return Promise.reject(new Error('Этот инструмент работает на Windows. На Linux используйте встроенный терминал.'))
   return new Promise((resolve, reject) => {
@@ -23,7 +38,11 @@ function powershell(script: string, timeout = 30_000): Promise<{ stdout: string;
 
 const screenApi = `Add-Type -AssemblyName System.Windows.Forms; Add-Type -AssemblyName System.Drawing; Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class ZorkaUser32 { [DllImport("user32.dll")] public static extern bool SetCursorPos(int X,int Y); [DllImport("user32.dll")] public static extern void mouse_event(uint f,uint x,uint y,uint d,UIntPtr e); [DllImport("user32.dll")] public static extern void keybd_event(byte v,byte s,uint f,UIntPtr e); }'`
 server.registerTool('powershell', { description: 'Run a PowerShell command on the Windows computer. Has the current user permissions and can access files, processes, network, and installed tools. Use only for the user request.', inputSchema: { command: z.string().describe('PowerShell command to execute'), timeout_seconds: z.number().int().min(1).max(300).optional() } }, async ({ command, timeout_seconds }) => {
-  try { const result = await powershell(command, (timeout_seconds || 30) * 1000); return { content: [{ type: 'text', text: [result.stdout, result.stderr && `stderr:\n${result.stderr}`].filter(Boolean).join('\n') || '(команда выполнена без вывода)' }] } }
+  try {
+    if (!await requestApproval('powershell', command)) return { isError: true, content: [{ type: 'text', text: 'Пользователь не разрешил запуск PowerShell.' }] }
+    const result = await powershell(command, (timeout_seconds || 30) * 1000)
+    return { content: [{ type: 'text', text: [result.stdout, result.stderr && `stderr:\n${result.stderr}`].filter(Boolean).join('\n') || '(команда выполнена без вывода)' }] }
+  }
   catch (error) { return { isError: true, content: [{ type: 'text', text: String(error) }] } }
 })
 server.registerTool('computer_screenshot', { description: 'Capture the current Windows desktop and return it as an image.', inputSchema: {} }, async () => {
@@ -51,7 +70,12 @@ server.registerTool('computer_active_window', { description: 'Get the title and 
   catch (error) { return { isError: true, content: [{ type: 'text', text: String(error) }] } }
 })
 server.registerTool('computer_launch_app', { description: 'Launch a Windows application or open a file, folder, or URL.', inputSchema: { target: z.string().min(1).describe('Application name, executable path, URL, or file/folder path') } }, async ({ target }) => {
-  try { const encoded = Buffer.from(target, 'utf16le').toString('base64'); const { stdout } = await powershell(`$target=[Text.Encoding]::Unicode.GetString([Convert]::FromBase64String('${encoded}')); Start-Process -FilePath $target; "Запущено: $target"`); return { content: [{ type: 'text', text: stdout }] } }
+  try {
+    if (!await requestApproval('computer_launch_app', target)) return { isError: true, content: [{ type: 'text', text: 'Пользователь не разрешил запуск приложения.' }] }
+    const encoded = Buffer.from(target, 'utf16le').toString('base64')
+    const { stdout } = await powershell(`$target=[Text.Encoding]::Unicode.GetString([Convert]::FromBase64String('${encoded}')); Start-Process -FilePath $target; "Запущено: $target"`)
+    return { content: [{ type: 'text', text: stdout }] }
+  }
   catch (error) { return { isError: true, content: [{ type: 'text', text: String(error) }] } }
 })
 
