@@ -30,6 +30,6 @@ jobs:
         run: npx electron-builder --linux AppImage deb --config electron-builder.yml
       - if: matrix.target == 'windows'
         run: npx electron-builder --win nsis portable --config electron-builder.yml
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           files: dist/*
