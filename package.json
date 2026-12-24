@@ -1,0 +1,38 @@
+{
+  "name": "zorka-workspace",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Zorka-style AI desktop workspace",
+  "main": "out/main/main.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "dist:linux": "electron-vite build && electron-builder --linux AppImage deb --config electron-builder.yml",
+    "dist:windows": "electron-vite build && electron-builder --win nsis portable --config electron-builder.yml",
+    "dist": "electron-vite build && electron-builder --linux AppImage deb --win nsis portable --config electron-builder.yml"
+  },
+  "dependencies": {
+    "@electron-toolkit/preload": "^3.0.2",
+    "@electron-toolkit/utils": "^3.0.0",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "lucide-react": "^0.468.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "simple-icons": "^16.41.0",
+    "zustand": "^5.0.2"
+  },
+  "devDependencies": {
+    "@electron-toolkit/tsconfig": "^1.0.1",
+    "@types/node": "^22.10.2",
+    "@types/react": "^18.3.18",
+    "@types/react-dom": "^18.3.5",
+    "@vitejs/plugin-react": "^4.3.4",
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8",
+    "electron-vite": "^3.0.0",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.5"
+  },
+  "author": "Zorka Workspace <maintainer@zorka-workspace.local>",
+  "homepage": "https://github.com/"
+}

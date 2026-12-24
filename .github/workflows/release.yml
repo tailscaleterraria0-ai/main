@@ -1,0 +1,33 @@
+name: Build and release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: linux
+          - os: windows-latest
+            target: windows
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npm run build
+      - if: matrix.target == 'linux'
+        run: npx electron-builder --linux AppImage deb --config electron-builder.yml
+      - if: matrix.target == 'windows'
+        run: npx electron-builder --win nsis portable --config electron-builder.yml
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*

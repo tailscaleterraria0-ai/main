@@ -1,0 +1,2 @@
+/// <reference types="vite/client" />
+declare global{interface Window{zorka:{getConfig:()=>Promise<any>;saveConfig:(v:any)=>Promise<any>;pickFolder:()=>Promise<string|null>;connectOpenCode:()=>Promise<any>;run:(v:any)=>Promise<string>;models:(p:any)=>Promise<string[]>;startTerminal:(cwd?:string)=>Promise<any>;writeTerminal:(value:string)=>Promise<boolean>;closeTerminal:()=>Promise<boolean>;onTerminalData:(cb:(v:string)=>void)=>()=>void;onProgress:(cb:(v:any)=>void)=>()=>void}}}export{}
