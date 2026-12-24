@@ -31,7 +31,7 @@
     "electron": "^45.8.2",
     "electron-builder": "^26.18.0",
     "electron-vite": "^3.0.0",
-    "typescript": "^5.7.2",
+    "typescript": "^7.1.2",
     "vite": "^6.0.5"
   },
   "overrides": {
